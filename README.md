@@ -134,18 +134,6 @@ Copy `.env.example` to `.env` or set environment variables directly.
 └── requirements.txt
 ```
 
-## Interview Pitch
-
-> I built a mini digital twin of a smart room where I simulated real-time sensor data, streamed it using MQTT, and created a live dashboard that mirrors the system state. I also implemented anomaly detection to identify inefficiencies and unusual patterns.
-
-## Production-Ready Details
-
-- Clear separation between simulation, processing, storage, intelligence, and UI layers.
-- Environment-based configuration.
-- Containerized services for broker, simulator, processor, and dashboard.
-- Health checks and persistent volume for runtime data.
-- Deterministic unit tests for anomaly detection and telemetry generation.
-- Graceful dashboard fallback for demos without requiring the full pipeline.
 
 ## Tests
 
