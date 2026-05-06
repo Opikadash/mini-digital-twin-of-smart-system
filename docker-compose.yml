@@ -54,6 +54,20 @@ services:
       - processor
       - simulator
 
+  api:
+    build: .
+    container_name: smart-room-api
+    command: ["uvicorn", "smart_room_twin.api:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8000:8000"
+    environment:
+      SQLITE_PATH: /app/data/smart_room.db
+      CONTROL_PATH: /app/data/control.json
+    volumes:
+      - smart-room-data:/app/data
+    depends_on:
+      - processor
+      - simulator
+
 volumes:
   smart-room-data:
-

@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import sqlite3
+import time
+import logging
 from pathlib import Path
 
 from smart_room_twin.anomaly import Alert
 from smart_room_twin.models import RoomTelemetry
+
+logger = logging.getLogger(__name__)
 
 
 class TwinStorage:
@@ -14,8 +18,10 @@ class TwinStorage:
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=10)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=5000")
         return conn
 
     def _initialize(self) -> None:
@@ -50,6 +56,9 @@ class TwinStorage:
             )
 
     def insert_telemetry(self, telemetry: RoomTelemetry, alerts: list[Alert]) -> None:
+        self._with_retry(lambda: self._insert_telemetry_once(telemetry, alerts))
+
+    def _insert_telemetry_once(self, telemetry: RoomTelemetry, alerts: list[Alert]) -> None:
         with self._connect() as conn:
             conn.execute(
                 """
@@ -94,6 +103,18 @@ class TwinStorage:
             ).fetchall()
         return [_row_to_telemetry(row) for row in reversed(rows)]
 
+    def _with_retry(self, operation, attempts: int = 3) -> None:
+        for attempt in range(1, attempts + 1):
+            try:
+                operation()
+                return
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc).lower() or attempt == attempts:
+                    logger.exception("Database write failed")
+                    raise
+                logger.warning("Database locked; retrying safe write %s/%s", attempt, attempts)
+                time.sleep(0.25 * attempt)
+
 
 def _row_to_telemetry(row: sqlite3.Row) -> RoomTelemetry:
     return RoomTelemetry(
@@ -108,4 +129,3 @@ def _row_to_telemetry(row: sqlite3.Row) -> RoomTelemetry:
         hvac_mode=row["hvac_mode"],
         target_temperature_c=row["target_temperature_c"],
     )
-

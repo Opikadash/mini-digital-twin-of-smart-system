@@ -1,20 +1,16 @@
 from __future__ import annotations
 
 import json
+import logging
 import random
 import time
 from pathlib import Path
 
 from smart_room_twin.config import get_settings
+from smart_room_twin.control import DEFAULT_CONTROL, read_control
 from smart_room_twin.models import RoomTelemetry
 
-
-DEFAULT_CONTROL = {
-    "target_temperature_c": 24.0,
-    "occupancy_mode": "auto",
-    "manual_occupancy": 3,
-    "inject_anomaly": False,
-}
+logger = logging.getLogger(__name__)
 
 
 class SmartRoomSimulator:
@@ -81,28 +77,26 @@ class SmartRoomSimulator:
         return min(10, max(0, self.occupancy + drift))
 
     def _read_control(self) -> dict[str, object]:
-        if not self.control_path.exists():
-            return DEFAULT_CONTROL.copy()
-        try:
-            with self.control_path.open("r", encoding="utf-8") as file:
-                return DEFAULT_CONTROL | json.load(file)
-        except (OSError, json.JSONDecodeError):
-            return DEFAULT_CONTROL.copy()
+        return read_control(self.control_path)
 
 
 def main() -> None:
     import paho.mqtt.client as mqtt
 
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = get_settings()
     simulator = SmartRoomSimulator(settings.room_id, settings.control_path)
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    client.reconnect_delay_set(min_delay=1, max_delay=30)
     connect_with_retry(client, settings.mqtt_host, settings.mqtt_port)
 
-    print(f"Publishing telemetry to mqtt://{settings.mqtt_host}:{settings.mqtt_port}/{settings.mqtt_topic}")
+    logger.info("Publishing telemetry to mqtt://%s:%s/%s", settings.mqtt_host, settings.mqtt_port, settings.mqtt_topic)
     while True:
         reading = simulator.next_reading()
-        client.publish(settings.mqtt_topic, json.dumps(reading.to_dict()), qos=1)
-        print(json.dumps(reading.to_dict()))
+        result = client.publish(settings.mqtt_topic, json.dumps(reading.to_dict()), qos=1)
+        if result.rc != mqtt.MQTT_ERR_SUCCESS:
+            logger.warning("Publish returned MQTT result code %s", result.rc)
+        logger.info("Published telemetry: %s", json.dumps(reading.to_dict()))
         time.sleep(settings.sim_interval_seconds)
 
 
@@ -114,7 +108,7 @@ def connect_with_retry(client: object, host: str, port: int, attempts: int = 20)
         except OSError as exc:
             if attempt == attempts:
                 raise
-            print(f"MQTT broker not ready ({exc}); retrying {attempt}/{attempts}")
+            logger.warning("MQTT broker not ready (%s); retrying %s/%s", exc, attempt, attempts)
             time.sleep(2)
 
 

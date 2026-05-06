@@ -1,17 +1,15 @@
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 
 from smart_room_twin.anomaly import TwinHealth, detect_anomalies
 from smart_room_twin.config import get_settings
+from smart_room_twin.control import read_control, write_control
 from smart_room_twin.models import RoomTelemetry
 from smart_room_twin.predictor import predict_next_energy, predict_next_temperature
-from smart_room_twin.simulator import DEFAULT_CONTROL, SmartRoomSimulator
+from smart_room_twin.simulator import SmartRoomSimulator
 from smart_room_twin.storage import TwinStorage
 
 
@@ -47,7 +45,7 @@ def main() -> None:
     st_autorefresh()
 
 
-def render_controls(control_path: Path) -> dict[str, object]:
+def render_controls(control_path) -> dict[str, object]:
     control = read_control(control_path)
     st.sidebar.header("Control Simulation")
     target_temperature = st.sidebar.slider(
@@ -163,23 +161,7 @@ def render_alerts(health: TwinHealth) -> None:
             st.warning(f"{alert.code}: {alert.message}")
 
 
-def read_control(control_path: Path) -> dict[str, object]:
-    if not control_path.exists():
-        return DEFAULT_CONTROL.copy()
-    try:
-        with control_path.open("r", encoding="utf-8") as file:
-            return DEFAULT_CONTROL | json.load(file)
-    except (OSError, json.JSONDecodeError):
-        return DEFAULT_CONTROL.copy()
-
-
-def write_control(control_path: Path, control: dict[str, object]) -> None:
-    control_path.parent.mkdir(parents=True, exist_ok=True)
-    with control_path.open("w", encoding="utf-8") as file:
-        json.dump(control, file, indent=2)
-
-
-def demo_history(room_id: str, control_path: Path, samples: int) -> list[RoomTelemetry]:
+def demo_history(room_id: str, control_path, samples: int) -> list[RoomTelemetry]:
     simulator = SmartRoomSimulator(room_id, control_path)
     return [simulator.next_reading() for _ in range(samples)]
 
